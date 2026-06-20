@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Your Face Puzzle Live</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Exo+2:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/face_detection.js" crossorigin="anonymous"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: { 'neon-blue': '#00d4ff', 'neon-purple': '#a855f7', 'neon-green': '#00ff88', 'dark-bg': '#070714' },
+      fontFamily: { 'display': ['Orbitron','sans-serif'], 'body': ['"Exo 2"','sans-serif'] }
+    }
+  }
+}
+</script>
+<style>
+:root {
+  --bg: #070714; --fg: #e8e8ff; --muted: #7a7fa0;
+  --accent-blue: #00d4ff; --accent-purple: #a855f7; --accent-green: #00ff88;
+  --card: rgba(12,12,35,0.75); --border: rgba(0,212,255,0.12);
+  --glow-b: 0 0 25px rgba(0,212,255,0.25); --glow-p: 0 0 25px rgba(168,85,247,0.25);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: 'Exo 2', sans-serif; }
+
+/* Scanlines overlay */
+body::after {
+  content: ''; position: fixed; inset: 0; z-index: 99999; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.02) 2px, rgba(0,0,0,0.02) 4px);
+}
+
+/* Halaman */
+.page { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 10; }
+.page.active { display: flex; }
+
+/* Blob latar */
+.blob { position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0.35; pointer-events: none; }
+.blob-1 { width: 450px; height: 450px; background: var(--accent-blue); top: -15%; left: -10%; animation: blobFloat 12s ease-in-out infinite; }
+.blob-2 { width: 380px; height: 380px; background: var(--accent-purple); bottom: -12%; right: -8%; animation: blobFloat 14s ease-in-out infinite reverse; }
+.blob-3 { width: 250px; height: 250px; background: #ff6b9d; top: 50%; left: 60%; animation: blobFloat 10s ease-in-out infinite 3s; }
+@keyframes blobFloat {
+  0%,100% { transform: translate(0,0) scale(1); }
+  33% { transform: translate(30px,-40px) scale(1.1); }
+  66% { transform: translate(-20px,30px) scale(0.95); }
+}
+
+/* Tombol neon */
+.btn-neon {
+  position: relative; display: inline-flex; align-items: center; gap: 10px;
+  padding: 14px 36px; border: 1.5px solid var(--accent-blue); border-radius: 12px;
+  background: rgba(0,212,255,0.08); color: var(--accent-blue);
+  font-family: 'Orbitron', sans-serif; font-weight: 600; font-size: 15px;
+  cursor: pointer; transition: all 0.3s; letter-spacing: 1px; text-transform: uppercase;
+  backdrop-filter: blur(10px);
+}
+.btn-neon:hover { background: rgba(0,212,255,0.18); box-shadow: var(--glow-b); transform: translateY(-2px); }
+.btn-neon:active { transform: translateY(0); }
+.btn-neon.purple { border-color: var(--accent-purple); color: var(--accent-purple); background: rgba(168,85,247,0.08); }
+.btn-neon.purple:hover { background: rgba(168,85,247,0.18); box-shadow: var(--glow-p); }
+.btn-neon.small { padding: 10px 20px; font-size: 12px; }
+
+/* Glassmorphism card */
+.glass {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 20px; backdrop-filter: blur(20px);
+}
+
+/* Kamera */
+.camera-wrap { position: relative; width: 100vw; height: 100vh; background: #000; overflow: hidden; }
+#cam-video { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+#cam-overlay { position: absolute; width: 100%; height: 100%; }
+
+/* HUD kamera */
+.cam-hud {
+  position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+  text-align: center; z-index: 5; pointer-events: none;
+}
+.cam-hud p { font-family: 'Exo 2'; font-size: 14px; color: rgba(255,255,255,0.8); text-shadow: 0 0 10px rgba(0,0,0,0.8); }
+.cam-status {
+  position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+  padding: 8px 20px; border-radius: 30px; font-size: 12px; font-family: 'Orbitron';
+  z-index: 5; backdrop-filter: blur(10px); transition: all 0.3s;
+}
+.cam-status.waiting { background: rgba(0,212,255,0.15); border: 1px solid rgba(0,212,255,0.3); color: var(--accent-blue); }
+.cam-status.detected { background: rgba(0,255,136,0.15); border: 1px solid rgba(0,255,136,0.3); color: var(--accent-green); }
+.cam-status.holding { background: rgba(168,85,247,0.2); border: 1px solid rgba(168,85,247,0.4); color: var(--accent-purple); }
+
+.btn-fallback {
+  position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%);
+  z-index: 5; display: none;
+}
+
+/* Countdown overlay */
+#countdown-overlay {
+  position: fixed; inset: 0; z-index: 100; display: none;
+  align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);
+}
+#countdown-overlay.active { display: flex; }
+.countdown-num {
+  font-family: 'Orbitron'; font-size: 120px; font-weight: 900;
+  color: #fff; text-shadow: 0 0 60px var(--accent-blue), 0 0 120px var(--accent-purple);
+  animation: countPop 0.9s ease-out forwards;
+}
+.countdown-snap {
+  font-family: 'Orbitron'; font-size: 60px; font-weight: 900;
+  color: var(--accent-green); text-shadow: 0 0 40px var(--accent-green), 0 0 80px var(--accent-green);
+  animation: countPop 0.6s ease-out forwards;
+}
+@keyframes countPop {
+  0% { transform: scale(2.5); opacity: 0; }
+  25% { transform: scale(0.95); opacity: 1; }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.85); }
+}
+
+/* Flash */
+#flash-overlay {
+  position: fixed; inset: 0; z-index: 99; background: #fff; opacity: 0; pointer-events: none;
+  transition: opacity 0.1s;
+}
+#flash-overlay.flash { opacity: 0.8; transition: none; }
+
+/* Puzzle */
+.puzzle-container { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 20px; width: 100%; height: 100%; }
+.puzzle-header {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center;
+  padding: 12px 24px; border-radius: 16px;
+}
+.stat-box {
+  display: flex; align-items: center; gap: 8px; padding: 6px 14px;
+  border-radius: 10px; background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.15);
+  font-family: 'Orbitron'; font-size: 14px; color: var(--accent-blue);
+}
+.stat-box i { font-size: 16px; }
+.puzzle-board-wrap { position: relative; flex-shrink: 0; }
+#puzzle-board { position: relative; border-radius: 12px; overflow: visible; touch-action: none; }
+
+/* Potongan puzzle */
+.puzzle-piece {
+  position: absolute; border-radius: 6px; cursor: grab;
+  background-repeat: no-repeat; transition: box-shadow 0.3s;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4), inset 0 0 0 1px rgba(255,255,255,0.08);
+  will-change: transform, left, top;
+}
+.puzzle-piece:hover { box-shadow: 0 4px 16px rgba(0,212,255,0.2), inset 0 0 0 1px rgba(0,212,255,0.2); }
+.puzzle-piece.dragging {
+  cursor: grabbing; z-index: 100 !important;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.5), 0 0 20px rgba(0,212,255,0.3);
+  transition: box-shadow 0.15s;
+}
+.puzzle-piece.locked {
+  cursor: default; pointer-events: none;
+  box-shadow: 0 0 15px rgba(0,255,136,0.3), inset 0 0 0 2px rgba(0,255,136,0.5);
+}
+.puzzle-piece.animating { transition: left 0.8s cubic-bezier(0.22,1,0.36,1), top 0.8s cubic-bezier(0.22,1,0.36,1), transform 0.8s cubic-bezier(0.22,1,0.36,1); }
+
+/* Referensi foto kecil */
+.puzzle-preview {
+  width: 80px; height: 80px; border-radius: 10px; overflow: hidden;
+  border: 1.5px solid var(--border); opacity: 0.7; transition: opacity 0.3s;
+  flex-shrink: 0;
+}
+.puzzle-preview:hover { opacity: 1; }
+.puzzle-preview img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Grid slot guides */
+.slot-guide {
+  position: absolute; border-radius: 6px;
+  border: 1.5px dashed rgba(255,255,255,0.08);
+}
+
+/* Modal */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 200; display: none;
+  align-items: center; justify-content: center; padding: 20px;
+  background: rgba(0,0,0,0.7); backdrop-filter: blur(12px);
+}
+.modal-overlay.active { display: flex; }
+.modal-card {
+  max-width: 480px; width: 100%; padding: 36px; text-align: center;
+  animation: modalIn 0.4s ease-out;
+}
+@keyframes modalIn { 0% { transform: scale(0.85) translateY(30px); opacity: 0; } 100% { transform: scale(1) translateY(0); opacity: 1; } }
+
+/* Glow selesai */
+.completed-glow {
+  position: absolute; inset: -15px; border-radius: 20px; z-index: -1;
+  background: transparent;
+  box-shadow: 0 0 40px rgba(0,255,136,0.3), 0 0 80px rgba(0,212,255,0.2), 0 0 120px rgba(168,85,247,0.15);
+  animation: glowPulse 2s ease-in-out infinite;
+}
+@keyframes glowPulse {
+  0%,100% { opacity: 0.7; } 50% { opacity: 1; }
+}
+
+/* Confetti canvas */
+#confetti-canvas { position: fixed; inset: 0; z-index: 150; pointer-events: none; }
+
+/* Loading */
+.loader { width: 50px; height: 50px; border: 3px solid rgba(0,212,255,0.15); border-top-color: var(--accent-blue); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Responsif */
+@media (max-width: 480px) {
+  .btn-neon { padding: 12px 24px; font-size: 13px; }
+  .countdown-num { font-size: 80px; }
+  .puzzle-header { gap: 8px; padding: 10px 14px; }
+  .stat-box { font-size: 12px; padding: 5px 10px; }
+}
+
+/* Prefers reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ==================== LANDING ==================== -->
+<section id="page-landing" class="page active" role="main">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <div class="relative z-10 text-center px-6 max-w-lg">
+    <div class="mb-3">
+      <i class="fa-solid fa-face-grin-stars text-5xl" style="color:var(--accent-blue); filter: drop-shadow(0 0 20px rgba(0,212,255,0.5));"></i>
+    </div>
+    <h1 class="font-display text-3xl sm:text-4xl font-black tracking-wider mb-3" style="background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+      YOUR FACE<br>PUZZLE LIVE
+    </h1>
+    <p class="font-body text-sm sm:text-base mb-10" style="color:var(--muted); line-height:1.7;">
+      Ambil foto wajahmu secara real-time dengan gesture tangan,<br>lalu selesaikan puzzle 3x3 yang menantang.
+    </p>
+    <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+      <button class="btn-neon" id="btn-start" aria-label="Mulai kamera">
+        <i class="fa-solid fa-video"></i> Start Camera
+      </button>
+      <button class="btn-neon purple" id="btn-howto" aria-label="Cara bermain">
+        <i class="fa-solid fa-circle-question"></i> How To Play
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== KAMERA ==================== -->
+<section id="page-camera" class="page" role="main">
+  <div class="camera-wrap">
+    <video id="cam-video" autoplay playsinline muted></video>
+    <canvas id="cam-overlay"></canvas>
+
+    <!-- Status bar -->
+    <div class="cam-status waiting" id="cam-status">
+      <i class="fa-solid fa-spinner fa-spin mr-2"></i> Memuat model AI...
+    </div>
+
+    <!-- Instruksi bawah -->
+    <div class="cam-hud" id="cam-hud" style="display:none;">
+      <p>Buat tanda OK dengan tangan di dekat wajah, tahan 2 detik</p>
+      <p style="font-size:24px; margin-top:4px;">&#129304;</p>
+    </div>
+
+    <!-- Tombol fallback -->
+    <button class="btn-neon small btn-fallback" id="btn-manual-capture">
+      <i class="fa-solid fa-camera"></i> Ambil Foto Manual
+    </button>
+
+    <!-- Loading overlay -->
+    <div id="cam-loading" class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4" style="background:rgba(0,0,0,0.85);">
+      <div class="loader"></div>
+      <p class="font-body text-sm" style="color:var(--muted);" id="cam-loading-text">Menginisialisasi kamera...</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== PUZZLE ==================== -->
+<section id="page-puzzle" class="page" role="main">
+  <div class="blob blob-1" style="opacity:0.15;"></div>
+  <div class="blob blob-2" style="opacity:0.15;"></div>
+  <div class="puzzle-container relative z-10">
+    <!-- Header -->
+    <div class="puzzle-header glass">
+      <div class="stat-box"><i class="fa-solid fa-clock"></i><span id="timer-display">00:00</span></div>
+      <div class="stat-box" style="color:var(--accent-purple); background:rgba(168,85,247,0.08); border-color:rgba(168,85,247,0.15);">
+        <i class="fa-solid fa-arrows-up-down-left-right"></i><span id="moves-display">0</span>
+      </div>
+      <button class="btn-neon small" id="btn-shuffle"><i class="fa-solid fa-shuffle"></i> Shuffle</button>
+      <button class="btn-neon small purple" id="btn-restart"><i class="fa-solid fa-rotate-right"></i> Restart</button>
+      <div class="puzzle-preview" id="puzzle-preview" title="Foto referensi"></div>
+    </div>
+
+    <!-- Board -->
+    <div class="puzzle-board-wrap" id="puzzle-board-wrap">
+      <div id="puzzle-board"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== COUNTDOWN ==================== -->
+<div id="countdown-overlay" role="alert" aria-live="assertive"></div>
+
+<!-- ==================== FLASH ==================== -->
+<div id="flash-overlay"></div>
+
+<!-- ==================== CONFETTI ==================== -->
+<canvas id="confetti-canvas"></canvas>
+
+<!-- ==================== MODAL HOW TO PLAY ==================== -->
+<div class="modal-overlay" id="modal-howto" role="dialog" aria-modal="true" aria-label="Cara bermain">
+  <div class="modal-card glass">
+    <h2 class="font-display text-xl font-bold mb-6" style="color:var(--accent-blue);">Cara Bermain</h2>
+    <div class="text-left space-y-4 mb-8">
+      <div class="flex gap-3 items-start">
+        <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-display font-bold text-sm" style="background:rgba(0,212,255,0.15); color:var(--accent-blue);">1</span>
+        <p class="font-body text-sm" style="color:var(--muted);">Izinkan akses kamera saat diminta oleh browser.</p>
+      </div>
+      <div class="flex gap-3 items-start">
+        <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-display font-bold text-sm" style="background:rgba(0,212,255,0.15); color:var(--accent-blue);">2</span>
+        <p class="font-body text-sm" style="color:var(--muted);">Posisikan wajah di dalam lingkaran panduan di tengah layar.</p>
+      </div>
+      <div class="flex gap-3 items-start">
+        <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-display font-bold text-sm" style="background:rgba(168,85,247,0.15); color:var(--accent-purple);">3</span>
+        <p class="font-body text-sm" style="color:var(--muted);">Buat gestur OK dengan tangan dan tahan selama 2 detik di dekat wajah.</p>
+      </div>
+      <div class="flex gap-3 items-start">
+        <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-display font-bold text-sm" style="background:rgba(168,85,247,0.15); color:var(--accent-purple);">4</span>
+        <p class="font-body text-sm" style="color:var(--muted);">Foto akan diambil otomatis setelah countdown 3 detik.</p>
+      </div>
+      <div class="flex gap-3 items-start">
+        <span class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-display font-bold text-sm" style="background:rgba(0,255,136,0.15); color:var(--accent-green);">5</span>
+        <p class="font-body text-sm" style="color:var(--muted);">Seret dan lepas potongan puzzle ke posisi yang benar. Potongan akan otomatis terkunci saat benar.</p>
+      </div>
+    </div>
+    <button class="btn-neon" id="btn-close-howto"><i class="fa-solid fa-check"></i> Mengerti</button>
+  </div>
+</div>
+
+<!-- ==================== MODAL SELESAI ==================== -->
+<div class="modal-overlay" id="modal-complete" role="dialog" aria-modal="true" aria-label="Puzzle selesai">
+  <div class="modal-card glass">
+    <div class="text-5xl mb-4" style="filter: drop-shadow(0 0 20px rgba(0,255,136,0.5));">
+      <i class="fa-solid fa-trophy" style="color:var(--accent-green);"></i>
+    </div>
+    <h2 class="font-display text-2xl font-black mb-2" style="background: linear-gradient(135deg, var(--accent-green), var(--accent-blue)); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+      Face Puzzle Completed!
+    </h2>
+    <p class="font-body text-sm mb-6" style="color:var(--muted);">Kamu berhasil menyusun puzzle wajahmu!</p>
+    <div class="flex justify-center gap-6 mb-8">
+      <div class="text-center">
+        <div class="font-display text-2xl font-bold" style="color:var(--accent-blue);" id="final-time">00:00</div>
+        <div class="font-body text-xs mt-1" style="color:var(--muted);">Waktu</div>
+      </div>
+      <div style="width:1px; background:var(--border);"></div>
+      <div class="text-center">
+        <div class="font-display text-2xl font-bold" style="color:var(--accent-purple);" id="final-moves">0</div>
+        <div class="font-body text-xs mt-1" style="color:var(--muted);">Langkah</div>
+      </div>
+    </div>
+    <div class="flex flex-col sm:flex-row justify-center gap-3">
+      <button class="btn-neon" id="btn-play-again"><i class="fa-solid fa-rotate-right"></i> Main Lagi</button>
+      <button class="btn-neon purple" id="btn-back-home"><i class="fa-solid fa-house"></i> Beranda</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ========================================================
+   STATE & VARIABEL GLOBAL
+   ======================================================== */
+let currentPage = 'landing';
+let videoStream = null;
+let capturedDataURL = null;
+
+// MediaPipe
+let handsInst = null;
+let faceDetInst = null;
+let mpReady = { hands: false, face: false };
+
+// Deteksi
+let latestFaceLandmarks = null;
+let latestHandLandmarks = null;
+let faceDetected = false;
+let okGestureHeld = false;
+let okStartTime = null;
+const HOLD_MS = 2000;
+let isCountingDown = false;
+
+// Puzzle
+let puzzleSize = 0;
+let pieceSize = 0;
+let pieces = []; // { el, correctIdx, currentSlot, locked }
+let shuffledMap = []; // shuffledMap[slot] = pieceCorrectIdx
+let moveCount = 0;
+let timerSec = 0;
+let timerInterval = null;
+let gameActive = false;
+
+// Drag
+let dragPiece = null;
+let dragOffX = 0, dragOffY = 0;
+let dragFromSlot = -1;
+
+// DOM cache
+const $ = (id) => document.getElementById(id);
+const video = $('cam-video');
+const overlay = $('cam-overlay');
+const octx = overlay.getContext('2d');
+
+/* ========================================================
+   NAVIGASI HALAMAN
+   ======================================================== */
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const page = $('page-' + name);
+  if (page) page.classList.add('active');
+  currentPage = name;
+}
+
+/* ========================================================
+   INISIALISASI KAMERA & MEDIAPIPE
+   ======================================================== */
+async function initCamera() {
+  showPage('camera');
+  $('cam-loading').style.display = 'flex';
+  $('cam-loading-text').textContent = 'Menginisialisasi kamera...';
+
+  // Resize overlay canvas
+  function resizeOverlay() {
+    const dpr = window.devicePixelRatio || 1;
+    overlay.width = window.innerWidth * dpr;
+    overlay.height = window.innerHeight * dpr;
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeOverlay();
+  window.addEventListener('resize', resizeOverlay);
+
+  try {
+    // Akses kamera
+    videoStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    video.srcObject = videoStream;
+    await video.play();
+  } catch (err) {
+    $('cam-loading-text').textContent = 'Gagal mengakses kamera. Pastikan izin diberikan.';
+    $('btn-manual-capture').style.display = 'none';
+    console.error(err);
+    return;
+  }
+
+  $('cam-loading-text').textContent = 'Memuat model deteksi tangan...';
+
+  // Inisialisasi MediaPipe Hands
+  try {
+    handsInst = new Hands({
+      locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`
+    });
+    handsInst.setOptions({
+      maxNumHands: 1, modelComplexity: 1,
+      minDetectionConfidence: 0.65, minTrackingConfidence: 0.5
+    });
+    handsInst.onResults((r) => {
+      latestHandLandmarks = r.multiHandLandmarks && r.multiHandLandmarks.length > 0 ? r.multiHandLandmarks[0] : null;
+      mpReady.hands = true;
+    });
+    await handsInst.initialize();
+  } catch (e) {
+    console.warn('Hands init gagal:', e);
+  }
+
+  $('cam-loading-text').textContent = 'Memuat model deteksi wajah...';
+
+  // Inisialisasi MediaPipe Face Detection
+  try {
+    faceDetInst = new FaceDetection({
+      locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/${f}`
+    });
+    faceDetInst.setOptions({ model: 'short', minDetectionConfidence: 0.5 });
+    faceDetInst.onResults((r) => {
+      if (r.detections && r.detections.length > 0) {
+        latestFaceLandmarks = r.detections[0].landmarks;
+        faceDetected = true;
+      } else {
+        latestFaceLandmarks = null;
+        faceDetected = false;
+      }
+      mpReady.face = true;
+    });
+    await faceDetInst.initialize();
+  } catch (e) {
+    console.warn('FaceDetection init gagal:', e);
+  }
+
+  // Tampilkan UI kamera
+  $('cam-loading').style.display = 'none';
+  $('cam-hud').style.display = 'block';
+
+  // Tampilkan tombol fallback setelah 6 detik
+  setTimeout(() => {
+    if (currentPage === 'camera' && !isCountingDown) {
+      $('btn-manual-capture').style.display = 'block';
+    }
+  }, 6000);
+
+  // Mulai loop pemrosesan frame
+  let lastProc = 0;
+  async function loop(ts) {
+    if (currentPage !== 'camera') return;
+    if (video.readyState >= 2) {
+      if (ts - lastProc > 80) { // ~12fps untuk MediaPipe
+        lastProc = ts;
+        try { await faceDetInst.send({ image: video }); } catch(e) {}
+        try { await handsInst.send({ image: video }); } catch(e) {}
+      }
+      drawCameraOverlay(ts);
+      checkOKGesture();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ========================================================
+   KONVERSI KOORDINAT MEDIAPIPE → LAYAR
+   ======================================================== */
+function mpToScreen(nx, ny) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const sw = window.innerWidth, sh = window.innerHeight;
+  const va = vw / vh, sa = sw / sh;
+  let dw, dh, ox, oy;
+  if (va > sa) { dh = sh; dw = sh * va; ox = (sw - dw) / 2; oy = 0; }
+  else { dw = sw; dh = sw / va; ox = 0; oy = (sh - dh) / 2; }
+  // Mirror X
+  return { x: sw - (ox + nx * dw), y: oy + ny * dh };
+}
+
+/* ========================================================
+   GAMBAR OVERLAY KAMERA
+   ======================================================== */
+function drawCameraOverlay(ts) {
+  const w = window.innerWidth, h = window.innerHeight;
+  octx.clearRect(0, 0, w, h);
+
+  const cx = w / 2, cy = h / 2;
+  const radius = Math.min(w, h) * 0.22;
+  const pulse = Math.sin(ts * 0.003) * 4;
+
+  // Lingkaran panduan wajah
+  octx.beginPath();
+  octx.arc(cx, cy, radius + pulse, 0, Math.PI * 2);
+  octx.strokeStyle = faceDetected ? 'rgba(0,255,136,0.6)' : 'rgba(0,212,255,0.4)';
+  octx.lineWidth = 2.5;
+  octx.shadowColor = faceDetected ? 'rgba(0,255,136,0.5)' : 'rgba(0,212,255,0.4)';
+  octx.shadowBlur = 20;
+  octx.stroke();
+  octx.shadowBlur = 0;
+
+  // Lingkaran dalam (tipis)
+  octx.beginPath();
+  octx.arc(cx, cy, radius * 0.85 + pulse * 0.5, 0, Math.PI * 2);
+  octx.strokeStyle = 'rgba(255,255,255,0.06)';
+  octx.lineWidth = 1;
+  octx.stroke();
+
+  // Garis panduan + (crosshair halus)
+  const cl = 15;
+  octx.strokeStyle = 'rgba(255,255,255,0.1)';
+  octx.lineWidth = 1;
+  octx.beginPath();
+  octx.moveTo(cx - cl, cy); octx.lineTo(cx + cl, cy);
+  octx.moveTo(cx, cy - cl); octx.lineTo(cx, cy + cl);
+  octx.stroke();
+
+  // Progress ring untuk gestur OK
+  if (okStartTime) {
+    const elapsed = Date.now() - okStartTime;
+    const progress = Math.min(elapsed / HOLD_MS, 1);
+    octx.beginPath();
+    octx.arc(cx, cy, radius + 10 + pulse, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+    octx.strokeStyle = `rgba(168,85,247,${0.5 + progress * 0.5})`;
+    octx.lineWidth = 4;
+    octx.lineCap = 'round';
+    octx.shadowColor = 'rgba(168,85,247,0.6)';
+    octx.shadowBlur = 15;
+    octx.stroke();
+    octx.shadowBlur = 0;
+    octx.lineCap = 'butt';
+
+    // Persentase teks
+    octx.font = '600 14px Orbitron';
+    octx.fillStyle = 'rgba(168,85,247,0.9)';
+    octx.textAlign = 'center';
+    octx.fillText(Math.round(progress * 100) + '%', cx, cy + radius + 35);
+  }
+
+  // Gambar landmark tangan (halus)
+  if (latestHandLandmarks && mpReady.hands) {
+    octx.fillStyle = 'rgba(168,85,247,0.35)';
+    for (const lm of latestHandLandmarks) {
+      const p = mpToScreen(lm.x, lm.y);
+      octx.beginPath();
+      octx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+      octx.fill();
+    }
+  }
+
+  // Update status bar
+  const statusEl = $('cam-status');
+  if (okStartTime) {
+    statusEl.className = 'cam-status holding';
+    statusEl.innerHTML = '<i class="fa-solid fa-hand-sparkles mr-2"></i> Mendeteksi gestur OK...';
+  } else if (faceDetected) {
+    statusEl.className = 'cam-status detected';
+    statusEl.innerHTML = '<i class="fa-solid fa-face-smile mr-2"></i> Wajah terdeteksi';
+  } else {
+    statusEl.className = 'cam-status waiting';
+    statusEl.innerHTML = '<i class="fa-solid fa-magnifying-glass mr-2"></i> Cari wajah...';
+  }
+}
+
+/* ========================================================
+   DETEKSI GESTUR OK
+   ======================================================== */
+function detectOK(lm) {
+  if (!lm || lm.length < 21) return false;
+  // Jarak ujung ibu jari (4) dan ujung telunjuk (8)
+  const dx = lm[4].x - lm[8].x, dy = lm[4].y - lm[8].y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist > 0.07) return false;
+
+  // Telunjuk agak bengkok (tip di bawah PIP) - opsional untuk OK
+  // Jari lain terentang
+  const midExt = lm[12].y < lm[10].y;
+  const ringExt = lm[16].y < lm[14].y;
+  const pinkExt = lm[20].y < lm[18].y;
+  return midExt && ringExt && pinkExt;
+}
+
+function checkOKGesture() {
+  if (isCountingDown) return;
+  const isOK = detectOK(latestHandLandmarks) && faceDetected;
+
+  if (isOK) {
+    if (!okStartTime) okStartTime = Date.now();
+    const elapsed = Date.now() - okStartTime;
+    if (elapsed >= HOLD_MS) {
+      okStartTime = null;
+      startCountdown();
+    }
+  } else {
+    okStartTime = null;
+  }
+}
+
+/* ========================================================
+   CAPTURE FOTO
+   ======================================================== */
+function capturePhoto() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const size = Math.min(vw, vh);
+  const sx = (vw - size) / 2, sy = (vh - size) / 2;
+
+  const c = document.createElement('canvas');
+  c.width = 480; c.height = 480;
+  const ctx = c.getContext('2d');
+
+  // Jika ada deteksi wajah, crop berdasarkan posisi wajah
+  if (latestFaceLandmarks) {
+    // Hitung pusat wajah dari landmark
+    let sumX = 0, sumY = 0;
+    for (const lm of latestFaceLandmarks) { sumX += lm.x; sumY += lm.y; }
+    const fcx = sumX / latestFaceLandmarks.length;
+    const fcy = sumY / latestFaceLandmarks.length;
+
+    // Ukuran crop berdasarkan jarak landmark
+    let minX = 1, maxX = 0, minY = 1, maxY = 0;
+    for (const lm of latestFaceLandmarks) {
+      minX = Math.min(minX, lm.x); maxX = Math.max(maxX, lm.x);
+      minY = Math.min(minY, lm.y); maxY = Math.max(maxY, lm.y);
+    }
+    const faceW = maxX - minX, faceH = maxY - minY;
+    const cropSize = Math.max(faceW, faceH) * 3;
+    const cropX = fcx - cropSize / 2, cropY = fcy - cropSize / 2;
+
+    ctx.save();
+    ctx.translate(480, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video,
+      Math.max(0, cropX) * vw, Math.max(0, cropY) * vh,
+      cropSize * vw, cropSize * vh,
+      0, 0, 480, 480
+    );
+    ctx.restore();
+  } else {
+    // Fallback: crop tengah
+    ctx.save();
+    ctx.translate(480, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, sx, sy, size, size, 0, 0, 480, 480);
+    ctx.restore();
+  }
+
+  capturedDataURL = c.toDataURL('image/jpeg', 0.92);
+}
+
+/* ========================================================
+   COUNTDOWN & CAPTURE FLOW
+   ======================================================== */
+async function startCountdown() {
+  isCountingDown = true;
+  $('btn-manual-capture').style.display = 'none';
+  const cdOverlay = $('countdown-overlay');
+  cdOverlay.classList.add('active');
+
+  const steps = ['3', '2', '1', 'SNAP!'];
+  for (let i = 0; i < steps.length; i++) {
+    cdOverlay.innerHTML = steps[i] === 'SNAP!'
+      ? `<div class="countdown-snap"><i class="fa-solid fa-camera" style="margin-right:10px;"></i>${steps[i]}</div>`
+      : `<div class="countdown-num">${steps[i]}</div>`;
+    await sleep(steps[i] === 'SNAP!' ? 600 : 900);
+  }
+
+  cdOverlay.classList.remove('active');
+
+  // Flash
+  const flash = $('flash-overlay');
+  flash.classList.add('flash');
+  capturePhoto();
+  setTimeout(() => flash.classList.remove('flash'), 150);
+
+  isCountingDown = false;
+
+  // Berhenti kamera dan pindah ke puzzle
+  stopCamera();
+  await sleep(300);
+  initPuzzle();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function stopCamera() {
+  if (videoStream) {
+    videoStream.getTracks().forEach(t => t.stop());
+    videoStream = null;
+  }
+  video.srcObject = null;
+}
+
+/* ========================================================
+   MANUAL CAPTURE
+   ======================================================== */
+function manualCapture() {
+  if (isCountingDown) return;
+  faceDetected = true; // anggap wajah ada
+  startCountdown();
+}
+
+/* ========================================================
+   INISIALISASI PUZZLE
+   ======================================================== */
+function initPuzzle() {
+  showPage('puzzle');
+
+  // Hitung ukuran puzzle
+  const maxW = window.innerWidth - 40;
+  const maxH = window.innerHeight - 160;
+  puzzleSize = Math.min(maxW, maxH, 420);
+  puzzleSize = Math.max(puzzleSize, 240); // minimum
+  pieceSize = Math.floor(puzzleSize / 3);
+  puzzleSize = pieceSize * 3; // pastikan tepat habis dibagi 3
+
+  const board = $('puzzle-board');
+  board.innerHTML = '';
+  board.style.width = puzzleSize + 'px';
+  board.style.height = puzzleSize + 'px';
+
+  // Set preview
+  $('puzzle-preview').innerHTML = `<img src="${capturedDataURL}" alt="Referensi">`;
+
+  // Buat slot guides
+  for (let i = 0; i < 9; i++) {
+    const guide = document.createElement('div');
+    guide.className = 'slot-guide';
+    guide.style.width = pieceSize + 'px';
+    guide.style.height = pieceSize + 'px';
+    guide.style.left = (i % 3) * pieceSize + 'px';
+    guide.style.top = Math.floor(i / 3) * pieceSize + 'px';
+    board.appendChild(guide);
+  }
+
+  // Generate shuffle (pastikan tidak sudah selesai)
+  shuffledMap = [0,1,2,3,4,5,6,7,8];
+  do { shuffleArr(shuffledMap); } while (shuffledMap.every((v,i) => v === i));
+
+  // Buat potongan puzzle
+  pieces = [];
+  for (let slot = 0; slot < 9; slot++) {
+    const correctIdx = shuffledMap[slot];
+    const el = document.createElement('div');
+    el.className = 'puzzle-piece';
+    el.style.width = pieceSize + 'px';
+    el.style.height = pieceSize + 'px';
+    el.style.backgroundImage = `url(${capturedDataURL})`;
+    el.style.backgroundSize = `${puzzleSize}px ${puzzleSize}px`;
+    const col = correctIdx % 3, row = Math.floor(correctIdx / 3);
+    el.style.backgroundPosition = `-${col * pieceSize}px -${row * pieceSize}px`;
+
+    // Posisi awal: tengah (untuk animasi scatter)
+    el.style.left = (puzzleSize / 2 - pieceSize / 2) + 'px';
+    el.style.top = (puzzleSize / 2 - pieceSize / 2) + 'px';
+    el.style.transform = 'scale(0.5) rotate(0deg)';
+    el.style.opacity = '0';
+
+    el.dataset.correctIdx = correctIdx;
+    board.appendChild(el);
+
+    pieces.push({ el, correctIdx, currentSlot: slot, locked: false });
+  }
+
+  // Animasi: tampilkan foto utuh dulu sebentar, lalu scatter
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      // Scatter: potongan terbang ke posisi acak
+      pieces.forEach((p, i) => {
+        const angle = (i / 9) * Math.PI * 2 + Math.random() * 0.5;
+        const dist = puzzleSize * 0.6 + Math.random() * puzzleSize * 0.3;
+        const tx = puzzleSize / 2 - pieceSize / 2 + Math.cos(angle) * dist;
+        const ty = puzzleSize / 2 - pieceSize / 2 + Math.sin(angle) * dist;
+        const rot = (Math.random() - 0.5) * 120;
+
+        p.el.style.transition = 'all 0.9s cubic-bezier(0.22,1,0.36,1)';
+        p.el.style.opacity = '1';
+        p.el.style.transform = `scale(1) rotate(${rot}deg)`;
+        p.el.style.left = tx + 'px';
+        p.el.style.top = ty + 'px';
+      });
+
+      // Setelah scatter, pindah ke posisi grid yang ter-shuffle
+      setTimeout(() => {
+        pieces.forEach((p, slot) => {
+          p.el.classList.add('animating');
+          p.el.style.left = (slot % 3) * pieceSize + 'px';
+          p.el.style.top = Math.floor(slot / 3) * pieceSize + 'px';
+          p.el.style.transform = 'scale(1) rotate(0deg)';
+        });
+
+        // Mulai game setelah animasi selesai
+        setTimeout(() => {
+          pieces.forEach(p => p.el.classList.remove('animating'));
+          startGame();
+        }, 900);
+      }, 1000);
+    });
+  });
+}
+
+function shuffleArr(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+/* ========================================================
+   GAME LOGIC
+   ======================================================== */
+function startGame() {
+  gameActive = true;
+  moveCount = 0;
+  timerSec = 0;
+  updateUI();
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (!gameActive) return;
+    timerSec++;
+    updateUI();
+  }, 1000);
+}
+
+function updateUI() {
+  const m = String(Math.floor(timerSec / 60)).padStart(2, '0');
+  const s = String(timerSec % 60).padStart(2, '0');
+  $('timer-display').textContent = m + ':' + s;
+  $('moves-display').textContent = moveCount;
+}
+
+function stopGame() {
+  gameActive = false;
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+}
+
+/* ========================================================
+   DRAG & DROP
+   ======================================================== */
+function getSlotAt(x, y) {
+  const rect = $('puzzle-board').getBoundingClientRect();
+  const bx = x - rect.left, by = y - rect.top;
+  const col = Math.floor(bx / pieceSize);
+  const row = Math.floor(by / pieceSize);
+  if (col < 0 || col > 2 || row < 0 || row > 2) return -1;
+  return row * 3 + col;
+}
+
+function slotPos(slot) {
+  return {
+    x: (slot % 3) * pieceSize,
+    y: Math.floor(slot / 3) * pieceSize
+  };
+}
+
+function onPointerDown(e) {
+  if (!gameActive) return;
+  const el = e.target.closest('.puzzle-piece');
+  if (!el || el.classList.contains('locked')) return;
+
+  const idx = pieces.findIndex(p => p.el === el);
+  if (idx === -1) return;
+
+  dragPiece = pieces[idx];
+  dragFromSlot = dragPiece.currentSlot;
+  const rect = $('puzzle-board').getBoundingClientRect();
+  dragOffX = e.clientX - rect.left - parseFloat(el.style.left);
+  dragOffY = e.clientY - rect.top - parseFloat(el.style.top);
+
+  el.classList.add('dragging');
+  el.classList.remove('animating');
+  el.style.zIndex = 100;
+  el.setPointerCapture(e.pointerId);
+}
+
+function onPointerMove(e) {
+  if (!dragPiece) return;
+  const rect = $('puzzle-board').getBoundingClientRect();
+  const nx = e.clientX - rect.left - dragOffX;
+  const ny = e.clientY - rect.top - dragOffY;
+  dragPiece.el.style.left = nx + 'px';
+  dragPiece.el.style.top = ny + 'px';
+}
+
+function onPointerUp(e) {
+  if (!dragPiece) return;
+  const el = dragPiece.el;
+  el.classList.remove('dragging');
+  el.style.zIndex = '';
+
+  const targetSlot = getSlotAt(e.clientX, e.clientY);
+
+  if (targetSlot >= 0 && targetSlot !== dragFromSlot) {
+    // Cari piece yang ada di targetSlot
+    const otherPiece = pieces.find(p => p.currentSlot === targetSlot && p !== dragPiece);
+
+    if (otherPiece && !otherPiece.locked) {
+      // Swap
+      otherPiece.currentSlot = dragFromSlot;
+      const fromPos = slotPos(dragFromSlot);
+      otherPiece.el.classList.add('animating');
+      otherPiece.el.style.left = fromPos.x + 'px';
+      otherPiece.el.style.top = fromPos.y + 'px';
+      setTimeout(() => otherPiece.el.classList.remove('animating'), 800);
+    } else if (otherPiece && otherPiece.locked) {
+      // Tidak bisa swap dengan piece yang terkunci, kembalikan
+      snapBack(dragPiece, dragFromSlot);
+      dragPiece = null;
+      return;
+    }
+
+    dragPiece.currentSlot = targetSlot;
+    moveCount++;
+    updateUI();
+
+    // Cek apakah posisi benar
+    if (dragPiece.correctIdx === targetSlot) {
+      dragPiece.locked = true;
+      el.classList.add('locked');
+    }
+
+    // Snap ke posisi slot
+    const pos = slotPos(targetSlot);
+    el.classList.add('animating');
+    el.style.left = pos.x + 'px';
+    el.style.top = pos.y + 'px';
+    setTimeout(() => el.classList.remove('animating'), 800);
+
+    // Cek selesai
+    setTimeout(checkCompletion, 400);
+  } else {
+    // Kembalikan ke posisi asal
+    snapBack(dragPiece, dragFromSlot);
+  }
+
+  dragPiece = null;
+}
+
+function snapBack(piece, slot) {
+  const pos = slotPos(slot);
+  piece.el.classList.add('animating');
+  piece.el.style.left = pos.x + 'px';
+  piece.el.style.top = pos.y + 'px';
+  setTimeout(() => piece.el.classList.remove('animating'), 800);
+}
+
+function checkCompletion() {
+  if (pieces.every(p => p.locked)) {
+    stopGame();
+    setTimeout(showCompletion, 500);
+  }
+}
+
+/* ========================================================
+   SHUFFLE & RESTART
+   ======================================================== */
+function shufflePuzzle() {
+  if (!gameActive) return;
+  // Kumpulkan semua piece yang belum terkunci
+  const unlocked = pieces.filter(p => !p.locked);
+  const unlockedSlots = unlocked.map(p => p.currentSlot);
+
+  // Shuffle slot mereka
+  const newSlots = [...unlockedSlots];
+  do { shuffleArr(newSlots); } while (newSlots.every((s, i) => s === unlockedSlots[i]));
+
+  unlocked.forEach((p, i) => {
+    p.currentSlot = newSlots[i];
+    const pos = slotPos(newSlots[i]);
+    p.el.classList.add('animating');
+    p.el.style.left = pos.x + 'px';
+    p.el.style.top = pos.y + 'px';
+    setTimeout(() => p.el.classList.remove('animating'), 800);
+  });
+
+  moveCount++;
+  updateUI();
+  setTimeout(checkCompletion, 900);
+}
+
+function restartPuzzle() {
+  stopGame();
+  initPuzzle();
+}
+
+/* ========================================================
+   SELESAI - CONFETTI & MODAL
+   ======================================================== */
+function showCompletion() {
+  // Glow di sekitar board
+  const wrap = $('puzzle-board-wrap');
+  const glow = document.createElement('div');
+  glow.className = 'completed-glow';
+  wrap.appendChild(glow);
+
+  // Confetti
+  launchConfetti();
+
+  // Tampilkan modal setelah delay
+  setTimeout(() => {
+    const m = String(Math.floor(timerSec / 60)).padStart(2, '0');
+    const s = String(timerSec % 60).padStart(2, '0');
+    $('final-time').textContent = m + ':' + s;
+    $('final-moves').textContent = moveCount;
+    $('modal-complete').classList.add('active');
+  }, 1200);
+}
+
+/* ========================================================
+   CONFETTI PARTICLE SYSTEM
+   ======================================================== */
+function launchConfetti() {
+  const canvas = $('confetti-canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const colors = ['#00d4ff','#a855f7','#00ff88','#ff6b9d','#ffd700','#ffffff'];
+  const particles = [];
+
+  for (let i = 0; i < 250; i++) {
+    particles.push({
+      x: canvas.width / 2 + (Math.random() - 0.5) * 300,
+      y: canvas.height * 0.5,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -Math.random() * 18 - 4,
+      w: Math.random() * 10 + 4,
+      h: Math.random() * 6 + 2,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      rot: Math.random() * 360,
+      rotV: (Math.random() - 0.5) * 15,
+      life: 1,
+      decay: 0.004 + Math.random() * 0.008
+    });
+  }
+
+  let running = true;
+  function animate() {
+    if (!running) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let alive = false;
+    for (const p of particles) {
+      if (p.life <= 0) continue;
+      alive = true;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.35;
+      p.vx *= 0.99;
+      p.rot += p.rotV;
+      p.life -= p.decay;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot * Math.PI / 180);
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    }
+    if (alive) requestAnimationFrame(animate);
+    else { running = false; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+  }
+  requestAnimationFrame(animate);
+
+  // Bersihkan setelah 6 detik
+  setTimeout(() => { running = false; ctx.clearRect(0, 0, canvas.width, canvas.height); }, 6000);
+}
+
+/* ========================================================
+   EVENT LISTENERS
+   ======================================================== */
+// Landing
+ $('btn-start').addEventListener('click', initCamera);
+ $('btn-howto').addEventListener('click', () => $('modal-howto').classList.add('active'));
+ $('btn-close-howto').addEventListener('click', () => $('modal-howto').classList.remove('active'));
+ $('modal-howto').addEventListener('click', (e) => { if (e.target === $('modal-howto')) $('modal-howto').classList.remove('active'); });
+
+// Kamera
+ $('btn-manual-capture').addEventListener('click', manualCapture);
+
+// Puzzle drag & drop
+ $('puzzle-board').addEventListener('pointerdown', onPointerDown);
+ $('puzzle-board').addEventListener('pointermove', onPointerMove);
+ $('puzzle-board').addEventListener('pointerup', onPointerUp);
+ $('puzzle-board').addEventListener('pointercancel', onPointerUp);
+
+// Puzzle controls
+ $('btn-shuffle').addEventListener('click', shufflePuzzle);
+ $('btn-restart').addEventListener('click', restartPuzzle);
+
+// Completion modal
+ $('btn-play-again').addEventListener('click', () => {
+  $('modal-complete').classList.remove('active');
+  const glow = document.querySelector('.completed-glow');
+  if (glow) glow.remove();
+  restartPuzzle();
+});
+ $('btn-back-home').addEventListener('click', () => {
+  $('modal-complete').classList.remove('active');
+  const glow = document.querySelector('.completed-glow');
+  if (glow) glow.remove();
+  stopGame();
+  capturedDataURL = null;
+  showPage('landing');
+});
+ $('modal-complete').addEventListener('click', (e) => {
+  if (e.target === $('modal-complete')) {
+    $('modal-complete').classList.remove('active');
+  }
+});
+
+// Keyboard: Escape untuk tutup modal
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('modal-howto').classList.remove('active');
+    if (gameActive) $('modal-complete').classList.remove('active');
+  }
+});
+
+// Prevent context menu pada puzzle board
+ $('puzzle-board').addEventListener('contextmenu', e => e.preventDefault());
+</script>
+</body>
+</html>
